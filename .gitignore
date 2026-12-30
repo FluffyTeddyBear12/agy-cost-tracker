@@ -1,0 +1,22 @@
+# Build & dependency artifacts
+target/
+desktop/target/
+node_modules/
+plugin/node_modules/
+
+# Local private usage data & user config
+ledger-*.json
+config.json
+*.tmp
+
+# Secrets & environment
+.env
+.env.*
+
+# Binaries & OS noise
+*.exe
+*.dmg
+*.AppImage
+.DS_Store
+Thumbs.db
+desktop.ini

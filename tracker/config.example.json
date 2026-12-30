@@ -1,0 +1,15 @@
+{
+  "monthlySubUsd": 200,
+  "billingResetDay": 1,
+  "showInlineAppRecap": true,
+  "pricingPer1M": {
+    "gemini-4-carbon": { "input": 4.0, "output": 20.0, "cacheRead": 0.2 },
+    "gemini-4-neon": { "input": 3.0, "output": 15.0, "cacheRead": 0.15 },
+    "gemini-helium": { "input": 1.5, "output": 7.5, "cacheRead": 0.075 },
+    "gemini-4-hydrogen": { "input": 1.5, "output": 7.5, "cacheRead": 0.075 },
+    "gemini-3.5-flash-lite": { "input": 0.3, "output": 2.5, "cacheRead": 0.03 },
+    "claude-opus-5.5": { "input": 15.0, "output": 75.0, "cacheRead": 1.5 },
+    "claude-sonnet-5.5": { "input": 3.0, "output": 15.0, "cacheRead": 0.3 },
+    "default": { "input": 3.0, "output": 15.0, "cacheRead": 0.15 }
+  }
+}
