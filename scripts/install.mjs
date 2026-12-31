@@ -16,6 +16,7 @@ const HOOKS_PATH = path.join(CONFIG_DIR, 'hooks.json');
 const args = new Set(process.argv.slice(2));
 const skipNpm = args.has('--skip-npm');
 const skipHooks = args.has('--skip-hooks');
+const skipBackfill = args.has('--skip-backfill');
 
 function copyDirRecursive(src, dest, excludeNames = new Set()) {
   fs.mkdirSync(dest, { recursive: true });
@@ -117,7 +118,10 @@ function mergeHooks() {
   }
 
   const hookScript = path.join(TRACKER_DEST, 'app-cost-hook.mjs');
-  const command = `node "${hookScript}"`;
+  const command =
+    process.platform === 'win32'
+      ? `call "${process.execPath}" "${hookScript}"`
+      : `"${process.execPath}" "${hookScript}"`;
   existing['agy-cost-tracker'] = {
     Stop: [{ type: 'command', command, timeout: 5 }],
     PreInvocation: [{ type: 'command', command, timeout: 5 }],
@@ -127,14 +131,42 @@ function mergeHooks() {
   console.log(`Updated hooks config:   ${HOOKS_PATH}`);
 }
 
+function runBackfill() {
+  if (skipBackfill) {
+    console.log('Skipped history backfill (--skip-backfill).');
+    return;
+  }
+
+  const installedBackfill = path.join(TRACKER_DEST, 'backfill.mjs');
+  const repoBackfill = path.join(REPO_ROOT, 'scripts', 'backfill.mjs');
+  const backfillScript = fs.existsSync(installedBackfill) ? installedBackfill : repoBackfill;
+  if (!fs.existsSync(backfillScript)) {
+    console.warn(
+      `\nWarning: Could not find backfill script at ${installedBackfill} or ${repoBackfill}.\n` +
+        'Skipping initial history backfill.',
+    );
+    return;
+  }
+
+  console.log('\nRunning initial history backfill...');
+  const result = spawnSync(process.execPath, [backfillScript, '--cycle'], { stdio: 'inherit' });
+  if (result.status !== 0) {
+    console.warn(
+      `\nWarning: Initial history backfill exited with code ${result.status ?? 'unknown'}.\n` +
+        'You can re-run it manually with: node scripts/backfill.mjs --cycle',
+    );
+  }
+}
+
 function main() {
   console.log('Installing AGY Token & Cost Tracker...\n');
   installTracker();
   installPlugin();
   mergeHooks();
+  runBackfill();
 
   console.log('\nDone. Suggested next steps:');
-  console.log('  1. Backfill recent local history (preview first):');
+  console.log(`  1. ${skipBackfill ? 'Backfill recent local history (preview first):' : 'Initial history backfill ran automatically; re-run anytime (preview first):'}`);
   console.log('     node scripts/backfill.mjs --cycle --dry-run');
   console.log('     node scripts/backfill.mjs --cycle');
   console.log('  2. Check your CLI summary:');

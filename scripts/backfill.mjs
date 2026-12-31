@@ -29,7 +29,7 @@ Options:
   --cycle              Use active billing cycle start date from config.json (default)
   --dry-run            Preview changes without modifying ledger files
   --data-dir <path>    Tracker directory (default: ~/.gemini/agy-cost-tracker)
-  --brain-dir <path>   Antigravity brain directory (default: ~/.gemini/antigravity/brain)
+  --brain-dir <path>   Antigravity brain dir (default: auto-scan ~/.gemini/antigravity{,-ide,-cli}/brain)
   -h, --help           Show this help message
 `);
 }
@@ -40,6 +40,7 @@ function parseArgs(argv) {
   let dryRun = false;
   let dataDir = path.join(os.homedir(), '.gemini', 'agy-cost-tracker');
   let brainDir = path.join(os.homedir(), '.gemini', 'antigravity', 'brain');
+  let brainDirExplicit = false;
   let help = false;
 
   for (let i = 0; i < argv.length; i += 1) {
@@ -62,9 +63,11 @@ function parseArgs(argv) {
       dataDir = path.resolve(arg.slice('--data-dir='.length));
     } else if (arg === '--brain-dir' && argv[i + 1]) {
       brainDir = path.resolve(argv[i + 1]);
+      brainDirExplicit = true;
       i += 1;
     } else if (arg.startsWith('--brain-dir=')) {
       brainDir = path.resolve(arg.slice('--brain-dir='.length));
+      brainDirExplicit = true;
     } else {
       throw new Error(`Unknown option: ${arg}`);
     }
@@ -77,7 +80,20 @@ function parseArgs(argv) {
     useCycle = true;
   }
 
-  return { since, useCycle, dryRun, dataDir, brainDir, help };
+  return { since, useCycle, dryRun, dataDir, brainDir, brainDirExplicit, help };
+}
+
+function discoverBrainDirs(args) {
+  if (args.brainDirExplicit) {
+    return [args.brainDir];
+  }
+  const candidates = [
+    path.join(os.homedir(), '.gemini', 'antigravity', 'brain'),
+    path.join(os.homedir(), '.gemini', 'antigravity-ide', 'brain'),
+    path.join(os.homedir(), '.gemini', 'antigravity-cli', 'brain'),
+  ];
+  const existing = candidates.filter((d) => fs.existsSync(d));
+  return existing.length > 0 ? existing : [args.brainDir];
 }
 
 function getLocalDateKey(value) {
@@ -702,28 +718,53 @@ async function main() {
   // Allow a 24h mtime cushion so UTC/local edge cases are not skipped before checking step timestamps.
   const mtimeCutoffMs = sinceStartMs - 86_400_000;
 
-  if (!fs.existsSync(args.brainDir)) {
-    console.log(`No Antigravity brain directory found at ${args.brainDir}. Nothing to backfill.`);
+  const brainDirs = discoverBrainDirs(args);
+  const existingBrainDirs = brainDirs.filter((d) => fs.existsSync(d));
+  if (existingBrainDirs.length === 0) {
+    console.log(`No Antigravity brain directory found at ${brainDirs.join(', ')}. Nothing to backfill.`);
     return;
   }
 
-  const { parentById, titleById, usedDb } = await loadSummaryDbMetadata(args.brainDir);
-  const dirEntries = fs.readdirSync(args.brainDir, { withFileTypes: true });
-  const candidates = [];
+  const parentById = new Map();
+  const titleById = new Map();
+  let usedDb = false;
+  const candidateById = new Map();
 
-  for (const ent of dirEntries) {
-    if (!ent.isDirectory()) continue;
-    const convId = ent.name;
-    const transcriptPath = path.join(args.brainDir, convId, '.system_generated', 'logs', 'transcript.jsonl');
-    let stat;
-    try {
-      stat = fs.statSync(transcriptPath);
-    } catch {
-      continue;
+  for (const bDir of existingBrainDirs) {
+    const meta = await loadSummaryDbMetadata(bDir);
+    usedDb = usedDb || meta.usedDb;
+    for (const [k, v] of meta.parentById.entries()) {
+      if (!parentById.has(k)) parentById.set(k, v);
     }
-    if (!stat.isFile() || stat.mtimeMs < mtimeCutoffMs) continue;
-    candidates.push({ convId, transcriptPath, mtimeIso: stat.mtime.toISOString() });
+    for (const [k, v] of meta.titleById.entries()) {
+      if (!titleById.has(k)) titleById.set(k, v);
+    }
+
+    const dirEntries = fs.readdirSync(bDir, { withFileTypes: true });
+    for (const ent of dirEntries) {
+      if (!ent.isDirectory()) continue;
+      const convId = ent.name;
+      const transcriptPath = path.join(bDir, convId, '.system_generated', 'logs', 'transcript.jsonl');
+      let stat;
+      try {
+        stat = fs.statSync(transcriptPath);
+      } catch {
+        continue;
+      }
+      if (!stat.isFile() || stat.mtimeMs < mtimeCutoffMs) continue;
+      const existing = candidateById.get(convId);
+      if (!existing || stat.mtimeMs > existing.mtimeMs) {
+        candidateById.set(convId, {
+          convId,
+          transcriptPath,
+          mtimeMs: stat.mtimeMs,
+          mtimeIso: stat.mtime.toISOString(),
+        });
+      }
+    }
   }
+
+  const candidates = Array.from(candidateById.values());
 
   const grouped = new Map();
   let scanned = 0;
@@ -815,6 +856,7 @@ async function main() {
   console.log(`\nAGY History Backfill (${mode})`);
   console.log(`Since: ${sinceKey}${args.useCycle && !args.since ? ` (billingResetDay=${resetDay})` : ''}`);
   console.log(`Data dir: ${args.dataDir}`);
+  console.log(`Brain dirs: ${existingBrainDirs.join(', ')}`);
   console.log(`Parent metadata DB: ${usedDb ? 'loaded (conversation_summaries.db)' : 'unavailable (standalone mode)'}`);
   console.log(
     `Scanned: ${scanned} transcripts (${exactTranscripts} exact, ${estTranscripts} estimated, ${skippedBeforeSince} older than ${sinceKey})`,

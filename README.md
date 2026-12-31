@@ -48,15 +48,16 @@ What `scripts/install.mjs` does:
 1. Copies `tracker/` scripts to `~/.gemini/agy-cost-tracker/`.
 2. Creates `~/.gemini/agy-cost-tracker/config.json` from `config.example.json` only if you do not already have one.
 3. Copies `plugin/` to `~/.gemini/config/plugins/agy-cost-dashboard/` and runs `npm ci --omit=dev`.
-4. Safely merges `Stop` and `PreInvocation` hook entries under `"agy-cost-tracker"` in `~/.gemini/config/hooks.json` without removing your existing hooks.
+4. Safely merges `Stop` and `PreInvocation` hook entries under `"agy-cost-tracker"` in `~/.gemini/config/hooks.json` without removing your existing hooks, using the absolute path to your Node binary (`process.execPath`).
+5. Automatically runs `backfill.mjs --cycle` to populate your current billing cycle immediately.
 
-Optional flags: `--skip-npm`, `--skip-hooks`.
+Optional flags: `--skip-npm`, `--skip-hooks`, `--skip-backfill`.
 
 Restart Antigravity after installing to load the **Cost Dashboard** plugin and hooks. You can also run the `/cost-report` skill inside Antigravity.
 
 ## Backfill Local History
 
-Scan existing Antigravity transcripts under `~/.gemini/antigravity/brain/` without needing Python or native SQLite addons:
+`backfill.mjs` automatically scans Antigravity App (`~/.gemini/antigravity/brain/`) and Antigravity IDE (`~/.gemini/antigravity-ide/brain/`), plus `~/.gemini/antigravity-cli/brain/` if present, without needing Python or native SQLite addons:
 
 ```bash
 # Preview active billing cycle without writing anything
